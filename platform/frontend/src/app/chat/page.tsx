@@ -114,8 +114,8 @@ import {
 } from "@/lib/chat/pending-tool-state";
 import {
   clearModelOverride,
+  deriveModelSource,
   getSavedAgent,
-  getSavedModelOverride,
   type ModelSource,
   saveAgent,
   saveModelOverride,
@@ -421,20 +421,33 @@ export function ChatPageContent({
     }
   }, []);
 
-  // Handle API key change - preselect best model for the new key's provider
+  // Handle API key change - preselect best model for the new key's provider.
+  // Only treat the auto-picked model as a user override if it actually differs
+  // from the agent/org default.
   const handleInitialProviderChange = useCallback(
     (newProvider: SupportedProvider, _apiKeyId: string) => {
       const preferredModel = resolvePreferredModelForProvider({
         provider: newProvider,
         modelsByProvider,
       });
-      if (preferredModel) {
-        setInitialModel(preferredModel.modelId);
-        setInitialModelSource("user");
+      if (!preferredModel) return;
+
+      setInitialModel(preferredModel.modelId);
+
+      const source = deriveModelSource({
+        modelId: preferredModel.modelId,
+        agent: resolvedAgentRef.current,
+        organization: organization ?? null,
+      });
+      setInitialModelSource(source);
+
+      if (source === "user") {
         saveModelOverride(preferredModel.modelId);
+      } else {
+        clearModelOverride();
       }
     },
-    [modelsByProvider],
+    [modelsByProvider, organization],
   );
 
   // Reset model override: clear localStorage and re-resolve from agent/org defaults
@@ -619,38 +632,28 @@ export function ChatPageContent({
     return model?.provider;
   }, [conversation?.selectedModel, chatModels]);
 
-  // Derive model source for existing conversations by comparing with agent/org defaults.
-  // Check localStorage override first — if the user explicitly saved this model as their
-  // override, it's a user override even if it matches the agent or org default.
+  // Label the conversation's persisted selectedModel by comparing it against
+  // the agent and org defaults.
   const conversationModelSource = useMemo((): ModelSource | null => {
     if (!conversation?.selectedModel) return null;
 
-    const userOverride = getSavedModelOverride();
-    if (userOverride && conversation.selectedModel === userOverride) {
-      return "user";
-    }
-
     const agentId = conversation?.agentId;
-    if (agentId) {
-      const agent = internalAgents.find((a) => a.id === agentId) as
-        | (Record<string, unknown> & { llmModel?: string })
-        | undefined;
-      if (agent?.llmModel && conversation.selectedModel === agent.llmModel) {
-        return "agent";
-      }
-    }
-    if (
-      organization?.defaultLlmModel &&
-      conversation.selectedModel === organization.defaultLlmModel
-    ) {
-      return "organization";
-    }
-    return null;
+    const agent = agentId
+      ? (internalAgents.find((a) => a.id === agentId) as
+          | (Record<string, unknown> & { llmModel?: string | null })
+          | undefined)
+      : null;
+
+    return deriveModelSource({
+      modelId: conversation.selectedModel,
+      agent: agent ?? null,
+      organization: organization ?? null,
+    });
   }, [
     conversation?.selectedModel,
     conversation?.agentId,
     internalAgents,
-    organization?.defaultLlmModel,
+    organization,
   ]);
 
   // Get selected model's context length for the context indicator

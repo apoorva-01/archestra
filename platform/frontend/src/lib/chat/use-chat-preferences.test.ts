@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
   CHAT_STORAGE_KEYS,
+  deriveModelSource,
   getSavedAgent,
   resolveAutoSelectedModel,
   resolveInitialModel,
@@ -374,5 +375,87 @@ describe("resolveModelForAgent", () => {
       context: baseContext,
     });
     expect(resultB?.modelId).toBe("claude-3-5-sonnet");
+  });
+});
+
+describe("deriveModelSource", () => {
+  test("matches agent llmModel", () => {
+    expect(
+      deriveModelSource({
+        modelId: "gpt-4o",
+        agent: { llmModel: "gpt-4o" },
+        organization: { defaultLlmModel: "claude-3-5-sonnet" },
+      }),
+    ).toBe("agent");
+  });
+
+  test("matches org defaultLlmModel", () => {
+    expect(
+      deriveModelSource({
+        modelId: "claude-3-5-sonnet",
+        agent: { llmModel: "gpt-4o" },
+        organization: { defaultLlmModel: "claude-3-5-sonnet" },
+      }),
+    ).toBe("organization");
+  });
+
+  test("agent wins over org when both match", () => {
+    expect(
+      deriveModelSource({
+        modelId: "gpt-4o",
+        agent: { llmModel: "gpt-4o" },
+        organization: { defaultLlmModel: "gpt-4o" },
+      }),
+    ).toBe("agent");
+  });
+
+  test("user override when no defaults match", () => {
+    expect(
+      deriveModelSource({
+        modelId: "gpt-4o-mini",
+        agent: { llmModel: "gpt-4o" },
+        organization: { defaultLlmModel: "claude-3-5-sonnet" },
+      }),
+    ).toBe("user");
+  });
+
+  test("user override with no agent or org context", () => {
+    expect(
+      deriveModelSource({
+        modelId: "gpt-4o",
+        agent: null,
+        organization: null,
+      }),
+    ).toBe("user");
+  });
+
+  test("agent without llmModel falls through to org", () => {
+    expect(
+      deriveModelSource({
+        modelId: "claude-3-5-sonnet",
+        agent: { llmModel: null },
+        organization: { defaultLlmModel: "claude-3-5-sonnet" },
+      }),
+    ).toBe("organization");
+  });
+
+  test("org without defaultLlmModel falls through to user", () => {
+    expect(
+      deriveModelSource({
+        modelId: "gpt-4o-mini",
+        agent: { llmModel: "gpt-4o" },
+        organization: { defaultLlmModel: null },
+      }),
+    ).toBe("user");
+  });
+
+  test("handles undefined agent and org", () => {
+    expect(
+      deriveModelSource({
+        modelId: "gpt-4o",
+        agent: undefined,
+        organization: undefined,
+      }),
+    ).toBe("user");
   });
 });

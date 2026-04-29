@@ -246,3 +246,23 @@ export function resolveModelForAgent(params: {
     agent: params.agent,
   });
 }
+
+// ===== Model-source labeling =====
+
+/**
+ * Label a model as coming from the agent, the org default, or a user override.
+ * Compares the modelId against agent.llmModel and organization.defaultLlmModel;
+ * anything else is treated as a user override.
+ */
+export function deriveModelSource(params: {
+  modelId: string;
+  agent: { llmModel?: string | null } | null | undefined;
+  organization: { defaultLlmModel?: string | null } | null | undefined;
+}): ModelSource {
+  const { modelId, agent, organization } = params;
+  if (agent?.llmModel && modelId === agent.llmModel) return "agent";
+  if (organization?.defaultLlmModel && modelId === organization.defaultLlmModel) {
+    return "organization";
+  }
+  return "user";
+}

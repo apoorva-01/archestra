@@ -83,4 +83,44 @@ describe("fetchOllamaModels", () => {
     const models = await fetchOllamaModels("k");
     expect(models[0].createdAt).toBe(new Date(1700000000 * 1000).toISOString());
   });
+
+  function connectionRefused(): Error {
+    // shape of what undici's fetch() throws when the host refuses the connection
+    return new TypeError("fetch failed", {
+      cause: Object.assign(new Error("connect ECONNREFUSED"), {
+        code: "ECONNREFUSED",
+      }),
+    });
+  }
+
+  test("hints at host.docker.internal on connection failure to a localhost URL", async () => {
+    fetchSpy.mockRejectedValueOnce(connectionRefused());
+    await expect(
+      fetchOllamaModels("k", "http://localhost:11434/v1"),
+    ).rejects.toThrow("host.docker.internal:11434");
+  });
+
+  test("preserves the original error as the cause of the hint", async () => {
+    const original = connectionRefused();
+    fetchSpy.mockRejectedValueOnce(original);
+    await expect(
+      fetchOllamaModels("k", "http://127.0.0.1:11434"),
+    ).rejects.toMatchObject({ cause: original });
+  });
+
+  test("does not add the hint when the base URL is not localhost", async () => {
+    fetchSpy.mockRejectedValueOnce(connectionRefused());
+    await expect(
+      fetchOllamaModels("k", "https://ollama.example.com/v1"),
+    ).rejects.not.toThrow("host.docker.internal");
+  });
+
+  test("does not add the hint for an HTTP error response from a localhost URL", async () => {
+    fetchSpy.mockResolvedValueOnce(
+      new Response("error: not found", { status: 404 }),
+    );
+    await expect(
+      fetchOllamaModels("k", "http://localhost:11434/v1"),
+    ).rejects.toThrow("Failed to fetch Ollama models: 404");
+  });
 });
